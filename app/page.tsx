@@ -1,54 +1,140 @@
 import Timeline from "./components/Timeline";
-import { loadRadar } from "../lib/data";
-import { actionsInWindow, daysBetween, fmtDate, todayIso, type Action } from "../lib/dates";
-import { LANES, laneOf } from "../lib/types";
+import { ActionButton, DateMover, ItemCard, PastContent, ReviveRow, WatchRow } from "./components/Forms";
+import { addItem, addRevive, addWatch, setItemDate, setItemStatus, setReviveDate, setReviveFlag, unlock } from "./actions";
+import { airtableConnected, loadRadar, tokenCanWrite } from "../lib/data";
+import { editAllowed, editCodeRequired } from "../lib/auth";
+import { ACTION_LABEL, actionsInWindow, addDays, daysBetween, fmtDate, fmtRange, todayIso, type Action } from "../lib/dates";
+import { KINDS, type RadarItem } from "../lib/types";
 
 export const dynamic = "force-dynamic";
 
-const KIND_ICON: Record<Action["kind"], string> = {
-  "Start production": "▶",
-  Release: "↑",
-  Moment: "◆",
-  "Un-archive": "↺",
-  "Re-archive": "▣",
+type Show = "active" | "pending" | "keep" | "maybe" | "removed" | "all";
+const SHOW_LABEL: Record<Show, string> = {
+  active: "Everything still on",
+  pending: "Needs a decision",
+  keep: "Keep",
+  maybe: "Maybe",
+  removed: "Removed",
+  all: "All",
 };
 
-function weekLabel(today: string, date: string) {
-  const d = daysBetween(today, date);
-  if (d < 0) return "Past due";
-  if (d <= 6) return "This week";
-  if (d <= 13) return "Next week";
-  return `In ${Math.floor(d / 7)} weeks`;
-}
-
-function Badge({ a }: { a: Action }) {
-  if (a.overdue) return <span className="badge overdue">⚠ Overdue</span>;
-  if (a.daysOut <= 7 && a.kind !== "Moment") return <span className="badge soon">● Due soon</span>;
-  return <span className="badge ok">{a.daysOut === 0 ? "Today" : `in ${a.daysOut}d`}</span>;
-}
-
-export default async function Page({ searchParams }: { searchParams: Promise<{ today?: string }> }) {
-  const { today: todayParam } = await searchParams;
-  const today = todayIso(todayParam);
-  const data = await loadRadar();
-  const actions = actionsInWindow(data.items, data.revive, today, 42);
-
-  const overdue = actions.filter((a) => a.overdue);
-  const startsSoon = actions.filter((a) => a.kind === "Start production" && !a.overdue && a.daysOut <= 14);
-  const releases = actions.filter((a) => a.kind === "Release");
-  const revives = actions.filter((a) => a.kind === "Un-archive" || a.kind === "Re-archive");
-  const pending = data.items.filter((i) => i.decision === "Pending").length;
-
-  const groups: { label: string; rows: Action[] }[] = [];
-  for (const a of actions) {
-    const label = a.overdue ? "Past due" : weekLabel(today, a.date);
-    const g = groups.find((x) => x.label === label);
-    if (g) g.rows.push(a);
-    else groups.push({ label, rows: [a] });
+function filterItems(items: RadarItem[], show: Show) {
+  switch (show) {
+    case "pending": return items.filter((i) => i.decision === "Pending");
+    case "keep": return items.filter((i) => i.decision === "Keep");
+    case "maybe": return items.filter((i) => i.decision === "Maybe");
+    case "removed": return items.filter((i) => i.decision === "Cut");
+    case "all": return items;
+    default: return items.filter((i) => i.decision !== "Cut");
   }
-  groups.sort((a, b) => (a.label === "Past due" ? -1 : b.label === "Past due" ? 1 : 0));
+}
 
-  const laneCounts = LANES.map((l) => ({ l, n: data.items.filter((i) => laneOf(i.kind) === l).length }));
+const monthName = (iso: string) =>
+  new Date(Date.parse(`${iso.slice(0, 7)}-01T00:00:00Z`)).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+function whenText(a: Action) {
+  if (a.daysOut < 0) return `${-a.daysOut} day${a.daysOut === -1 ? "" : "s"} late`;
+  if (a.daysOut === 0) return "Today";
+  if (a.daysOut === 1) return "Tomorrow";
+  return `In ${a.daysOut} days`;
+}
+
+function ActionRow({ a, editable }: { a: Action; editable: boolean }) {
+  const it = a.item;
+  const r = a.revive;
+  const anchor = it ? `item-${it.id}` : `revive-${r!.id}`;
+  const title = it ? it.event : r!.asset;
+  const what = it ? it.make : r!.refresh;
+  const why = it ? it.why : r!.what;
+  const links = it ? it.pastContent : r!.pastContent;
+  const base = { id: (it ?? r)!.id, anchor: "todo" };
+
+  return (
+    <li className={`todo ${a.overdue ? "late" : a.daysOut <= 7 ? "soon" : ""}`}>
+      <div className="todo-when">
+        <b>{fmtDate(a.date, a.date.slice(0, 4))}</b>
+        <span className={`badge ${a.overdue ? "overdue" : a.daysOut <= 7 ? "soon" : "ok"}`}>
+          {a.overdue ? "⚠ " : ""}{whenText(a)}
+        </span>
+      </div>
+      <div className="todo-what">
+        <div className="todo-kind">{ACTION_LABEL[a.kind]}</div>
+        <div className="todo-title">{title}</div>
+        <div className="todo-make">{what}</div>
+        {why && <p className="todo-why">{why}</p>}
+        {it && (
+          <div className="muted small">
+            Release to members {fmtDate(it.release)} · Event {fmtRange(it.eventDate, it.eventEnd)}
+          </div>
+        )}
+        {links.length > 0 && (
+          <details className="todo-links">
+            <summary>Past content ({links.length})</summary>
+            <PastContent links={links} />
+          </details>
+        )}
+      </div>
+      <div className="todo-actions">
+        {editable ? (
+          <>
+            {a.kind === "start" && (
+              <ActionButton action={setItemStatus} values={{ ...base, status: "In production" }} variant="primary">Mark started</ActionButton>
+            )}
+            {a.kind === "release" && (
+              <ActionButton action={setItemStatus} values={{ ...base, status: "Released" }} variant="primary">Mark released</ActionButton>
+            )}
+            {a.kind === "unarchive" && (
+              <ActionButton action={setReviveFlag} values={{ ...base, field: "Un-archived", value: "true" }} variant="primary">Mark brought back</ActionButton>
+            )}
+            {a.kind === "rearchive" && (
+              <ActionButton action={setReviveFlag} values={{ ...base, field: "Re-archived", value: "true" }} variant="primary">Mark archived</ActionButton>
+            )}
+            {it ? (
+              <DateMover action={setItemDate} values={{ ...base, field: a.kind === "start" ? "Start by" : "Release" }} current={a.date} />
+            ) : (
+              <DateMover action={setReviveDate} values={{ ...base, field: a.kind === "unarchive" ? "Un-archive by" : "Re-archive after" }} current={a.date} />
+            )}
+            {it && (
+              <ActionButton action={setItemStatus} values={{ ...base, status: "Skipped" }} variant="quiet" title="Skip this one for 2027">Skip this year</ActionButton>
+            )}
+          </>
+        ) : null}
+        <a className="btn quiet" href={`#${anchor}`}>Details ↓</a>
+      </div>
+    </li>
+  );
+}
+
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ today?: string; show?: string; ok?: string; err?: string }>;
+}) {
+  const sp = await searchParams;
+  const today = todayIso(sp.today);
+  const show = (Object.keys(SHOW_LABEL).includes(sp.show ?? "") ? sp.show : "active") as Show;
+  const [data, canWrite, allowed] = await Promise.all([loadRadar(), tokenCanWrite(), editAllowed()]);
+  const live = data.source === "airtable";
+  const editable = (live && allowed && canWrite !== false) || process.env.RADAR_PREVIEW_EDIT === "1";
+
+  const actions = actionsInWindow(data.items, data.revive, today, 42);
+  const late = actions.filter((a) => a.overdue);
+  const next14 = actions.filter((a) => !a.overdue && a.daysOut <= 14);
+  const pending = data.items.filter((i) => i.decision === "Pending").length;
+  const reviveSoon = actions.filter((a) => a.revive).length;
+
+  const list = filterItems(data.items, show).sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+  const months: { key: string; rows: RadarItem[] }[] = [];
+  for (const it of list) {
+    const key = it.eventDate.slice(0, 7);
+    const m = months.find((x) => x.key === key);
+    if (m) m.rows.push(it);
+    else months.push({ key, rows: [it] });
+  }
+
+  const revive = [...data.revive].sort((a, b) => a.unarchiveBy.localeCompare(b.unarchiveBy));
+  const reviveActive = revive.filter((r) => !r.removed);
+  const reviveRemoved = revive.filter((r) => r.removed);
 
   return (
     <main className="wrap">
@@ -56,167 +142,184 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
         <div>
           <h1>C&amp;C 2027 Content Radar</h1>
           <div className="sub">
-            What to start, release, revive and watch for member content. Today is {fmtDate(today, "")}.
+            What the team needs to make, release, bring back from the archive and watch for in 2027. Today is {fmtDate(today, "")}.
           </div>
         </div>
         <div className="source" title={data.sourceNote}>
-          Data: <b>{data.source === "airtable" ? "Airtable (live, refreshes every 15 min)" : "Planning doc seed (Airtable not connected yet)"}</b>
+          {live ? "Live from Airtable" : "Backup copy (Airtable not reachable)"}
         </div>
       </header>
 
+      {sp.ok && <div className="banner ok" role="status">✓ {sp.ok}</div>}
+      {sp.err && <div className="banner err" role="alert">⚠ {sp.err}</div>}
+
+      {live && canWrite === false && (
+        <div className="banner err">
+          ⚠ Editing is off: the Airtable token can only read. In Airtable, open airtable.com/create/tokens, click the token, add the scope
+          <b> data.records:write</b>, and save. Nothing else needs to change.
+        </div>
+      )}
+      {live && canWrite !== false && !allowed && editCodeRequired() && (
+        <form action={unlock} className="banner unlock">
+          <span>To change anything, enter the team edit code once:</span>
+          <input name="code" type="password" placeholder="Edit code" aria-label="Edit code" required />
+          <button className="btn primary" type="submit">Turn on editing</button>
+        </form>
+      )}
+
       <div className="tiles">
-        <div className="tile">
-          <div className="label">⚠ Overdue</div>
-          <div className="value">{overdue.length}</div>
-          <div className="hint">Past a start, release or un-archive date</div>
-        </div>
-        <div className="tile">
-          <div className="label">Production starts, next 14 days</div>
-          <div className="value">{startsSoon.length}</div>
-          <div className="hint">Begin these now to hit release</div>
-        </div>
-        <div className="tile">
-          <div className="label">Releases, next 6 weeks</div>
-          <div className="value">{releases.length}</div>
-          <div className="hint">Drops members will get</div>
-        </div>
-        <div className="tile">
-          <div className="label">Library actions, next 6 weeks</div>
-          <div className="value">{revives.length}</div>
-          <div className="hint">Un-archive or re-archive in Airtable</div>
-        </div>
-        <div className="tile">
-          <div className="label">Awaiting your decision</div>
+        <a className="tile" href="#todo">
+          <div className="label">⚠ Late</div>
+          <div className="value">{late.length}</div>
+          <div className="hint">Past their date and not marked done</div>
+        </a>
+        <a className="tile" href="#todo">
+          <div className="label">Due in the next 2 weeks</div>
+          <div className="value">{next14.length}</div>
+          <div className="hint">Start, release or archive tasks</div>
+        </a>
+        <a className="tile" href="?show=pending#items">
+          <div className="label">Needs your decision</div>
           <div className="value">{pending}</div>
-          <div className="hint">of {data.items.length} radar items</div>
-        </div>
+          <div className="hint">Keep, Maybe or Remove</div>
+        </a>
+        <a className="tile" href="#revive">
+          <div className="label">Archive tasks, next 6 weeks</div>
+          <div className="value">{reviveSoon}</div>
+          <div className="hint">Old content to bring back or re-archive</div>
+        </a>
       </div>
 
-      <section className="card">
-        <h2>Next 6 weeks</h2>
-        <p className="lead">Every start, release, moment and library action due by {fmtDate(addDays(today, 42), "")}. Overdue items stay here until the moment passes or the status changes.</p>
+      <section className="card" id="todo">
+        <h2>To do now</h2>
+        <p className="lead">
+          Everything due by {fmtDate(addDays(today, 42), "")}, plus anything late. Mark it done and it drops off. If a date is wrong, change it.
+        </p>
         {actions.length === 0 && <div className="empty">Nothing due in the next 6 weeks.</div>}
-        {groups.map((g) => (
-          <div key={g.label}>
-            <div className="week-head">{g.label}</div>
-            <ul className="actions">
-              {g.rows.map((a) => (
-                <li key={a.key}>
-                  <div className="when">
-                    {fmtDate(a.date, a.date.slice(0, 4))}
-                    <small>{a.date.slice(0, 4)}</small>
-                  </div>
-                  <div className="kind"><span aria-hidden>{KIND_ICON[a.kind]}</span>{a.kind}</div>
-                  <div className="what">
-                    <b>{a.title}</b>
-                    <div>{a.detail}</div>
-                  </div>
-                  <Badge a={a} />
-                </li>
-              ))}
-            </ul>
+        <ul className="todos">
+          {actions.map((a) => <ActionRow key={a.key} a={a} editable={editable} />)}
+        </ul>
+      </section>
+
+      <section className="card" id="items">
+        <div className="card-head">
+          <div>
+            <h2>Every 2027 item</h2>
+            <p className="lead">Click any item for the context, links to past content, and buttons to change it.</p>
+          </div>
+          {editable && <a className="btn primary" href="#add">＋ Add an item</a>}
+        </div>
+        <nav className="tabs" aria-label="Filter items">
+          {(Object.keys(SHOW_LABEL) as Show[]).map((k) => (
+            <a key={k} href={`?show=${k}#items`} aria-current={show === k ? "page" : undefined}>
+              {SHOW_LABEL[k]} <span className="count">{filterItems(data.items, k).length}</span>
+            </a>
+          ))}
+        </nav>
+        {months.length === 0 && <div className="empty">Nothing here.</div>}
+        {months.map((m) => (
+          <div key={m.key} className="month">
+            <h3>{monthName(m.key)}</h3>
+            {m.rows.map((it) => <ItemCard key={it.id} it={it} editable={editable} anchor={`item-${it.id}`} />)}
           </div>
         ))}
+
+        {editable && (
+          <details className="add" id="add">
+            <summary className="btn secondary">＋ Add an item</summary>
+            <form action={addItem} className="grid-form">
+              <input type="hidden" name="anchor" value="items" />
+              <label className="full">Name (the holiday, season or event)<input name="event" required placeholder="e.g. National Pizza Day" /></label>
+              <label className="full">What we make<input name="make" placeholder="e.g. Best pizza in [City] carousel" /></label>
+              <label className="full">Why it's on the radar<textarea name="why" rows={2} /></label>
+              <label>Event date<input type="date" name="eventDate" required /></label>
+              <label>Event ends (optional)<input type="date" name="eventEnd" /></label>
+              <label>Start making by<input type="date" name="startBy" /></label>
+              <label>Release to members<input type="date" name="release" required /></label>
+              <label>Type<select name="kind" defaultValue="Holiday">{KINDS.map((k) => <option key={k}>{k}</option>)}</select></label>
+              <div className="full"><button type="submit" className="btn primary">Add to the radar</button></div>
+            </form>
+          </details>
+        )}
       </section>
 
       <section className="card">
         <h2>2027 at a glance</h2>
-        <p className="lead">
-          {data.items.length} moments in {LANES.length} lanes ({laneCounts.map((c) => `${c.l} ${c.n}`).join(", ")}). Each row runs from when production starts to the moment itself. Hover a row for details.
-        </p>
-        <Timeline items={data.items} today={today} />
+        <p className="lead">Each row runs from when we start making it to the event. Click a row to jump to it.</p>
+        <Timeline items={data.items.filter((i) => i.decision !== "Cut")} today={today} />
       </section>
 
-      <div className="grid2">
-        <section className="card">
-          <h2>Revive calendar</h2>
-          <p className="lead">Un-archive 4–6 weeks before the moment, refresh, then set back to Archived after.</p>
-          <div className="scroll">
-            <table className="t">
-              <thead>
-                <tr><th>Un-archive by</th><th>Asset in Airtable</th><th>Refresh needed</th><th>Re-archive</th></tr>
-              </thead>
-              <tbody>
-                {data.revive.map((r) => {
-                  const past = r.rearchiveAfter ? daysBetween(today, r.rearchiveAfter) < 0 : false;
-                  const due = !past && daysBetween(today, r.unarchiveBy) <= 0;
-                  return (
-                    <tr key={r.id} className={past ? "past" : ""}>
-                      <td className="date">{fmtDate(r.unarchiveBy)} {due && <span className="badge soon">● Now</span>}</td>
-                      <td>{r.asset}<div style={{ color: "var(--text-secondary)", fontSize: 12 }}>Last used {r.lastUsed}</div></td>
-                      <td>{r.refresh}</td>
-                      <td className="date">{r.rearchiveAfter ? fmtDate(r.rearchiveAfter) : "Ongoing"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+      <section className="card" id="revive">
+        <h2>Bring back from the archive</h2>
+        <p className="lead">
+          Old content worth reusing. Set it back to Live in Airtable by the date shown, update what's listed, then archive it again after the event.
+        </p>
+        {reviveActive.map((r) => <ReviveRow key={r.id} r={r} editable={editable} today={today} />)}
+        {reviveRemoved.length > 0 && (
+          <details className="more">
+            <summary>Removed ({reviveRemoved.length})</summary>
+            {reviveRemoved.map((r) => <ReviveRow key={r.id} r={r} editable={editable} today={today} />)}
+          </details>
+        )}
+        {editable && (
+          <details className="add">
+            <summary className="btn secondary">＋ Add archived content to bring back</summary>
+            <form action={addRevive} className="grid-form">
+              <input type="hidden" name="anchor" value="revive" />
+              <label className="full">What content<input name="asset" required placeholder="e.g. 2026 Pie Giveaway campaign" /></label>
+              <label className="full">What this is / why bring it back<textarea name="what" rows={2} /></label>
+              <label>Bring back by<input type="date" name="unarchiveBy" required /></label>
+              <label>Archive again after<input type="date" name="rearchiveAfter" /></label>
+              <label>What to update<input name="refresh" placeholder="e.g. change dates" /></label>
+              <label>Last used<input name="lastUsed" placeholder="e.g. Nov 2026" /></label>
+              <div className="full"><button type="submit" className="btn primary">Add</button></div>
+            </form>
+          </details>
+        )}
+      </section>
 
-        <section className="card">
-          <h2>Watchlist</h2>
-          <p className="lead">Have the template ready; post the day it happens. Only moments that apply in many markets.</p>
-          {(["Recurring local", "Trend & news"] as const).map((group) => (
+      <section className="card" id="watch">
+        <h2>Watchlist</h2>
+        <p className="lead">Things that happen on their own schedule. Have the template ready and post the day it happens. Only things that apply in many cities.</p>
+        {(["Recurring local", "Trend & news"] as const).map((group) => {
+          const rows = data.watch.filter((w) => w.group === group && !w.removed);
+          return (
             <div key={group} className="scroll" style={{ marginBottom: 12 }}>
               <table className="t">
                 <thead>
-                  <tr><th>{group}</th><th>Timing</th><th>Ready-to-go content</th></tr>
+                  <tr><th>{group === "Recurring local" ? "Happens every year in most cities" : "News and trends"}</th><th>When</th><th>Ready-to-go content</th>{editable && <th />}</tr>
                 </thead>
-                <tbody>
-                  {data.watch.filter((w) => w.group === group).map((w) => (
-                    <tr key={w.id}>
-                      <td><b>{w.watch}</b><div style={{ color: "var(--text-secondary)", fontSize: 12 }}>{w.why}</div></td>
-                      <td>{w.timing}</td>
-                      <td>{w.content}</td>
-                    </tr>
-                  ))}
-                </tbody>
+                <tbody>{rows.map((w) => <WatchRow key={w.id} w={w} editable={editable} />)}</tbody>
               </table>
             </div>
-          ))}
-        </section>
-      </div>
-
-      <section className="card">
-        <h2>All radar items</h2>
-        <p className="lead">The same {data.items.length} items as the timeline, as a table.</p>
-        <details className="more">
-          <summary>Show table</summary>
-          <div className="scroll">
-            <table className="t">
-              <thead>
-                <tr><th>#</th><th>Moment</th><th>What we make</th><th>Lane</th><th>Start by</th><th>Release</th><th>Moment date</th><th>Confidence</th><th>Decision</th><th>Status</th></tr>
-              </thead>
-              <tbody>
-                {[...data.items].sort((a, b) => a.momentStart.localeCompare(b.momentStart)).map((i) => (
-                  <tr key={i.id}>
-                    <td className="num">{i.ref}</td>
-                    <td>{i.moment}</td>
-                    <td>{i.make}</td>
-                    <td>{laneOf(i.kind)}</td>
-                    <td className="date">{fmtDate(i.startBy)}</td>
-                    <td className="date">{fmtDate(i.release)}</td>
-                    <td className="date">{fmtDate(i.momentStart)}{i.momentEnd ? ` – ${fmtDate(i.momentEnd)}` : ""}</td>
-                    <td><span className={`pill ${i.confidence}`}>{i.confidence}</span></td>
-                    <td>{i.decision}</td>
-                    <td>{i.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
+          );
+        })}
+        {data.watch.some((w) => w.removed) && (
+          <details className="more">
+            <summary>Removed ({data.watch.filter((w) => w.removed).length})</summary>
+            <table className="t"><tbody>{data.watch.filter((w) => w.removed).map((w) => <WatchRow key={w.id} w={w} editable={editable} />)}</tbody></table>
+          </details>
+        )}
+        {editable && (
+          <details className="add">
+            <summary className="btn secondary">＋ Add something to watch</summary>
+            <form action={addWatch} className="grid-form">
+              <input type="hidden" name="anchor" value="watch" />
+              <label className="full">What to watch for<input name="watch" required placeholder="e.g. Zillow's hottest markets list" /></label>
+              <label>Group<select name="group" defaultValue="Recurring local"><option>Recurring local</option><option>Trend & news</option></select></label>
+              <label>When<input name="timing" placeholder="e.g. Late January" /></label>
+              <label className="full">Ready-to-go content<input name="content" /></label>
+              <label className="full">Why it fits<input name="why" /></label>
+              <div className="full"><button type="submit" className="btn primary">Add</button></div>
+            </form>
+          </details>
+        )}
       </section>
 
       <footer>
-        Built from the Dec 13, 2026 audit of Airtable, Notion, Slack and 2026 C&amp;C content. Lead-time rules: posts start about 4 weeks before release; campaigns and lead magnets 6–10 weeks.
+        Everything here lives in Airtable (base ✨ Content ✨: tables 2027 Radar, Revive Calendar, Watchlist). Changes made here save to Airtable right away; changes made in Airtable show up here within 5 minutes.
+        {!airtableConnected() && " Airtable isn't connected, so this is the backup copy."}
       </footer>
     </main>
   );
-}
-
-function addDays(iso: string, n: number) {
-  const d = new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000);
-  return d.toISOString().slice(0, 10);
 }

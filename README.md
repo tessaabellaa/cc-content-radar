@@ -38,11 +38,11 @@ Data refreshes from Airtable every 15 minutes. The app only reads from Airtable;
 | Field | Type | Notes |
 | --- | --- | --- |
 | `#` | Single line text | Reference number from the planning doc |
-| `Moment` | Single line text | e.g. "Easter (Egg My Yard)" |
+| `Event` | Single line text | e.g. "Easter (Egg My Yard)" |
 | `What we make` | Long text | |
 | `Type` | Single select | Holiday, Seasonal market, Market, Client event, Campaign, Lead magnet, Recurring local, Predictive, Brand moment |
-| `Moment date` | Date | Start of the moment |
-| `Moment end` | Date | Optional, for ranges like Restaurant Week |
+| `Event date` | Date | Start of the moment |
+| `Event end` | Date | Optional, for ranges like Restaurant Week |
 | `Start by` | Date | Production start |
 | `Release` | Date | C&C release to members |
 | `Release note` | Single line text | Optional |

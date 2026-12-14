@@ -22,7 +22,14 @@ const fmt = (iso: string) =>
   new Date(ts(iso)).toLocaleString("en-US", { month: "short", day: "numeric", year: iso.startsWith("2027") ? undefined : "numeric", timeZone: "UTC" });
 
 const laneVar = (lane: Lane) => `var(--lane-${LANES.indexOf(lane) + 1})`;
-const DECISIONS: (Decision | "All")[] = ["All", "Keep", "Maybe", "Pending", "Cut"];
+const DECISIONS: (Decision | "All")[] = ["All", "Keep", "Maybe", "Pending"];
+
+function openItem(id: string) {
+  const el = document.getElementById(`item-${id}`) as HTMLDetailsElement | null;
+  if (!el) return;
+  el.open = true;
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 interface Tip { item: RadarItem; x: number; y: number }
 
@@ -35,7 +42,7 @@ export default function Timeline({ items, today }: { items: RadarItem[]; today: 
     const visible = items.filter((it) => (decision === "All" ? true : it.decision === decision));
     return LANES.filter((l) => lanes.has(l)).map((lane) => ({
       lane,
-      rows: visible.filter((it) => laneOf(it.kind) === lane).sort((a, b) => a.momentStart.localeCompare(b.momentStart)),
+      rows: visible.filter((it) => laneOf(it.kind) === lane).sort((a, b) => a.eventDate.localeCompare(b.eventDate)),
     }));
   }, [items, decision, lanes]);
 
@@ -57,7 +64,7 @@ export default function Timeline({ items, today }: { items: RadarItem[]; today: 
           <span>Decision</span>
           {DECISIONS.map((d) => (
             <button key={d} className="chip" aria-pressed={decision === d} onClick={() => setDecision(d)}>
-              {d}
+              {d === "Pending" ? "Needs decision" : d}
             </button>
           ))}
         </div>
@@ -106,11 +113,14 @@ export default function Timeline({ items, today }: { items: RadarItem[]; today: 
                   onMouseMove={showTip}
                   onFocus={showTip}
                   onBlur={() => setTip(null)}
-                  aria-label={`${it.moment}. Start ${fmt(it.startBy)}, release ${fmt(it.release)}, moment ${fmt(it.momentStart)}.`}
+                  onClick={() => openItem(it.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter") openItem(it.id); }}
+                  role="link"
+                  aria-label={`${it.event}. Start ${fmt(it.startBy)}, release ${fmt(it.release)}, event ${fmt(it.eventDate)}.`}
                 >
-                  <div className={`name ${it.decision === "Cut" ? "cut" : ""}`} title={it.moment}>
+                  <div className={`name ${it.decision === "Cut" ? "cut" : ""}`} title={it.event}>
                     <span className="ref">{it.ref === "New" ? "new" : `#${it.ref}`}</span>
-                    {it.moment}
+                    {it.event}
                   </div>
                   <div className="tl-plot">
                     {MONTHS.map((m) => (
@@ -118,11 +128,11 @@ export default function Timeline({ items, today }: { items: RadarItem[]; today: 
                     ))}
                     {showToday && <div className="tl-today" style={{ left: `${todayPct}%` }} />}
                     <div className="seg prod" style={{ left: `${pct(it.startBy)}%`, width: `${Math.max(0.3, pct(it.release) - pct(it.startBy))}%`, background: color }} />
-                    <div className="seg promo" style={{ left: `${pct(it.release)}%`, width: `${Math.max(0.3, pct(it.momentStart) - pct(it.release))}%`, background: color }} />
-                    {it.momentEnd ? (
-                      <div className="seg moment" style={{ left: `${pct(it.momentStart)}%`, width: `${Math.max(0.6, pct(it.momentEnd) - pct(it.momentStart))}%`, background: color }} />
+                    <div className="seg promo" style={{ left: `${pct(it.release)}%`, width: `${Math.max(0.3, pct(it.eventDate) - pct(it.release))}%`, background: color }} />
+                    {it.eventEnd ? (
+                      <div className="seg moment" style={{ left: `${pct(it.eventDate)}%`, width: `${Math.max(0.6, pct(it.eventEnd) - pct(it.eventDate))}%`, background: color }} />
                     ) : (
-                      <div className="dot" style={{ left: `${pct(it.momentStart)}%`, background: color }} />
+                      <div className="dot" style={{ left: `${pct(it.eventDate)}%`, background: color }} />
                     )}
                     {overdueStart && (
                       <div className="flag" style={{ left: `${pct(it.startBy)}%` }} title="Past its start date and not started">!</div>
@@ -135,23 +145,22 @@ export default function Timeline({ items, today }: { items: RadarItem[]; today: 
         ))}
 
         <div className="legend">
-          <span className="item"><i className="mk-prod" /> Production (start by → release)</span>
-          <span className="item"><i className="mk-promo" /> Released, live for members (release → moment)</span>
-          <span className="item"><i className="mk-moment" /> The moment (or its date range)</span>
+          <span className="item"><i className="mk-prod" /> Making it (start → release)</span>
+          <span className="item"><i className="mk-promo" /> Live for members (release → event)</span>
+          <span className="item"><i className="mk-moment" /> The event (or its date range)</span>
           <span className="item"><i className="flag" style={{ position: "static", transform: "none" }}>!</i> Past start date, not started</span>
         </div>
       </div>
 
       {tip && (
         <div className="tooltip" style={{ left: Math.min(tip.x + 14, (typeof window !== "undefined" ? window.innerWidth : 1400) - 360), top: tip.y + 6 }}>
-          <h4>{tip.item.moment}</h4>
+          <h4>{tip.item.event}</h4>
           <div className="make">{tip.item.make}</div>
           <dl>
-            <dt>Start by</dt><dd>{fmt(tip.item.startBy)}</dd>
+            <dt>Start making</dt><dd>{fmt(tip.item.startBy)}</dd>
             <dt>Release</dt><dd>{fmt(tip.item.release)}{tip.item.releaseNote ? ` · ${tip.item.releaseNote}` : ""}</dd>
-            <dt>Moment</dt><dd>{fmt(tip.item.momentStart)}{tip.item.momentEnd ? ` – ${fmt(tip.item.momentEnd)}` : ""}</dd>
-            <dt>Evidence</dt><dd>{tip.item.evidence}</dd>
-            <dt>Confidence</dt><dd>{tip.item.confidence}</dd>
+            <dt>Event</dt><dd>{fmt(tip.item.eventDate)}{tip.item.eventEnd ? ` – ${fmt(tip.item.eventEnd)}` : ""}</dd>
+            <dt>Why</dt><dd>{tip.item.why || tip.item.evidence}</dd>
             <dt>Decision</dt><dd>{tip.item.decision}</dd>
             <dt>Status</dt><dd>{tip.item.status}</dd>
           </dl>

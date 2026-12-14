@@ -69,16 +69,19 @@ const rows: Row[] = [
 export const seedItems: RadarItem[] = rows.map((r, i) => ({
   id: `item-${i + 1}`,
   ref: r[0],
-  moment: r[1],
+  event: r[1],
   make: r[2],
   kind: r[3],
-  momentStart: r[4],
-  momentEnd: r[5] ?? undefined,
+  eventDate: r[4],
+  eventEnd: r[5] ?? undefined,
   startBy: r[6],
   release: r[7],
   evidence: r[8],
   confidence: r[9],
   releaseNote: r[10],
+  why: r[8],
+  pastContent: [],
+  notes: "",
   decision: "Pending",
   status: "Not started",
 }));
@@ -109,6 +112,11 @@ export const seedRevive: ReviveItem[] = [
   lastUsed: r[2] as string,
   refresh: r[3] as string,
   rearchiveAfter: r[4] as string | undefined,
+  what: "",
+  pastContent: [],
+  unarchived: false,
+  rearchived: false,
+  removed: false,
 }));
 
 export const seedWatch: WatchItem[] = [
@@ -131,4 +139,5 @@ export const seedWatch: WatchItem[] = [
   timing: r[2],
   content: r[3],
   why: r[4],
+  removed: false,
 }));
