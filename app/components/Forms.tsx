@@ -120,7 +120,7 @@ export function ItemCard({ it, editable, anchor }: { it: RadarItem; editable: bo
 
           <h4>Timing</h4>
           <dl className="timing">
-            <dt>Start making by</dt>
+            <dt>Start making by <span className="muted">(suggested)</span></dt>
             <dd>{fmtDate(it.startBy)}</dd>
             <dt>Release to members</dt>
             <dd>

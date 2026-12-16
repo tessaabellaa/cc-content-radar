@@ -1,8 +1,7 @@
 import Timeline from "./components/Timeline";
 import { ActionButton, DateMover, ItemCard, PastContent, ReviveRow, WatchRow } from "./components/Forms";
-import { addItem, addRevive, addWatch, setItemDate, setItemStatus, setReviveDate, setReviveFlag, unlock } from "./actions";
+import { addItem, addRevive, addWatch, setItemDate, setItemStatus, setReviveDate, setReviveFlag } from "./actions";
 import { airtableConnected, loadRadar, tokenCanWrite } from "../lib/data";
-import { editAllowed, editCodeRequired } from "../lib/auth";
 import { ACTION_LABEL, actionsInWindow, addDays, daysBetween, fmtDate, fmtRange, todayIso, type Action } from "../lib/dates";
 import { KINDS, type RadarItem } from "../lib/types";
 
@@ -113,9 +112,9 @@ export default async function Page({
   const sp = await searchParams;
   const today = todayIso(sp.today);
   const show = (Object.keys(SHOW_LABEL).includes(sp.show ?? "") ? sp.show : "active") as Show;
-  const [data, canWrite, allowed] = await Promise.all([loadRadar(), tokenCanWrite(), editAllowed()]);
+  const [data, canWrite] = await Promise.all([loadRadar(), tokenCanWrite()]);
   const live = data.source === "airtable";
-  const editable = (live && allowed && canWrite !== false) || process.env.RADAR_PREVIEW_EDIT === "1";
+  const editable = (live && canWrite !== false) || process.env.RADAR_PREVIEW_EDIT === "1";
 
   const actions = actionsInWindow(data.items, data.revive, today, 42);
   const late = actions.filter((a) => a.overdue);
@@ -159,19 +158,12 @@ export default async function Page({
           <b> data.records:write</b>, and save. Nothing else needs to change.
         </div>
       )}
-      {live && canWrite !== false && !allowed && editCodeRequired() && (
-        <form action={unlock} className="banner unlock">
-          <span>To change anything, enter the team edit code once:</span>
-          <input name="code" type="password" placeholder="Edit code" aria-label="Edit code" required />
-          <button className="btn primary" type="submit">Turn on editing</button>
-        </form>
-      )}
 
       <div className="tiles">
         <a className="tile" href="#todo">
           <div className="label">⚠ Late</div>
           <div className="value">{late.length}</div>
-          <div className="hint">Past their date and not marked done</div>
+          <div className="hint">Past their date. Mark them In production or Done to clear</div>
         </a>
         <a className="tile" href="#todo">
           <div className="label">Due in the next 2 weeks</div>

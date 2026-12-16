@@ -53,7 +53,7 @@ const rows: Row[] = [
   ["27", "NFL kickoff", "\"Neighborhoods as football positions\", where to watch", "Seasonal market", "2027-09-09", null, "2027-07-29", "2027-08-26", "Slack idea, not made", "Med"],
   ["28", "National Coffee Day", "Best coffee shops in [City]; C&C brand moment", "Brand moment", "2027-09-29", null, "2027-08-18", "2027-09-15", "\"Ours\"; raised in Slack", "Med"],
   ["29", "Q3 close", "Q3 market recap", "Market", "2027-09-30", null, "2027-08-20", "2027-09-17", "Ran in 2026", "Med"],
-  ["30", "Halloween", "Identity-humor pack (\"neighborhoods as Halloween movies\") + local Halloween guide", "Holiday", "2027-10-31", null, "2027-08-20", "2027-09-17", "Brokerage costumes 13x; neighborhoods as Halloween movies got 5,392 shares", "High"],
+  ["30", "Halloween", "Identity-humor pack (\"neighborhoods as Halloween movies\") + local Halloween guide", "Holiday", "2027-10-31", null, "2027-08-20", "2027-09-17", "Neighborhoods as Halloween movies got 5,392 shares", "High"],
   ["31", "Fall open houses", "Fall open-house kit", "Seasonal market", "2027-09-15", "2027-11-15", "2027-08-20", "2027-09-17", "Fall drink open-house reel, 21,550 plays", "Med"],
   ["32", "Client Photo Event", "Client Photo Event refresh + \"You're invited\"", "Client event", "2027-11-06", "2027-12-12", "2027-08-13", "2027-09-24", "Last refreshed Oct 2025", "High"],
   ["33", "Holiday season", "Local Holiday Guide lead magnet + promo stories", "Lead magnet", "2027-11-25", "2027-12-31", "2027-08-27", "2027-10-15", "Widely adopted; seasonal magnets perform best", "High"],
@@ -88,7 +88,6 @@ export const seedItems: RadarItem[] = rows.map((r, i) => ({
 
 export const seedRevive: ReviveItem[] = [
   ["2026-12-13", "2026 Winter Guide lead magnet + carousel", "Dec 2025", "Change to 2027; finish the new guide", "2027-03-01"],
-  ["2026-12-15", "Collab reel templates", "Jan–Jun 2026", "Restart or find a new partner", undefined],
   ["2027-01-05", "Valentine's posts + Super Bowl weekend guide", "Feb 2026", "Merge into one Feb 14 pack", "2027-02-15"],
   ["2027-01-10", "Local Spring Guide + \"Spring market is here\"", "Feb–Apr 2026", "Update year and market stats", "2027-05-01"],
   ["2027-01-15", "Egg My Yard campaign + \"I'm starting a tradition\" carousel", "2025", "New dates for Mar 28; new sign-up form and email", "2027-04-01"],

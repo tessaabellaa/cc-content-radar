@@ -1,10 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidateTag } from "next/cache";
 import { AirtableWriteError, RADAR_TAG, T_RADAR, T_REVIVE, T_WATCH, createRecord, updateRecord } from "../lib/data";
-import { editAllowed, editCookieValue, EDIT_COOKIE } from "../lib/auth";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const date = (fd: FormData, k: string) => {
@@ -31,35 +29,13 @@ function fail(fd: FormData, e: unknown): never {
   redirect(`/?err=${encodeURIComponent(msg)}${back(fd)}`);
 }
 
-async function guard(fd: FormData) {
-  if (!(await editAllowed())) redirect(`/?err=${encodeURIComponent("Enter the team edit code first (top of the page).")}${back(fd)}`);
-}
-
 async function run(fd: FormData, msg: string, fn: () => Promise<void>) {
-  await guard(fd);
   try {
     await fn();
   } catch (e) {
     fail(fd, e);
   }
   done(fd, msg);
-}
-
-/* ---------- Edit code ---------- */
-
-export async function unlock(fd: FormData) {
-  const code = str(fd, "code");
-  if (!process.env.EDIT_PASSWORD || code !== process.env.EDIT_PASSWORD) {
-    redirect(`/?err=${encodeURIComponent("That edit code isn't right.")}`);
-  }
-  (await cookies()).set(EDIT_COOKIE, await editCookieValue(), {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 365,
-    path: "/",
-  });
-  redirect(`/?ok=${encodeURIComponent("Editing is on for this browser.")}`);
 }
 
 /* ---------- 2027 Radar items ---------- */
